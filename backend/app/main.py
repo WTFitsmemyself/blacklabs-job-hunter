@@ -1,11 +1,20 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api.v1 import auth, integrations, overview
+from app.api.v1 import auth, integrations, overview, profile
+from app.db import init_db
 from app.config import settings
 
-app = FastAPI(title="BlackLabs Job Hunter API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await init_db()
+    yield
+
+
+app = FastAPI(title="BlackLabs Job Hunter API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -31,3 +40,4 @@ async def health():
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(integrations.router, prefix="/api/v1")
 app.include_router(overview.router, prefix="/api/v1")
+app.include_router(profile.router, prefix="/api/v1")

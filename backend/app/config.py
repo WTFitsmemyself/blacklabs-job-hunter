@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     freellmapi_base_url: str = ""
     freellmapi_key: str = ""
     allow_dev_login: bool = False
+    data_dir: str = "/data"
+    max_resume_mb: int = 5
 
 
 settings = Settings()

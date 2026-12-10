@@ -14,6 +14,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, "The API is not reachable");
   }
   if (!res.ok) throw new ApiError(res.status, res.statusText);
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -30,3 +31,29 @@ export type Overview = {
   salary_trend: { label: string; you: number; market: number }[];
   jobs: unknown[];
 };
+
+export type Skill = { name: string; kind: "skill" | "tool" };
+export type Experience = { title: string; company: string; start: string | null; end: string | null; bullets: string[] };
+export type Education = { degree: string; school: string; year: string | null };
+export type Certification = { name: string; issuer: string | null };
+export type Language = { name: string; level: string | null };
+export type PortfolioItem = { title: string; url: string | null };
+export type ProfileData = {
+  full_name: string | null; headline: string | null; email: string | null; phone: string | null; location: string | null;
+  summary: string | null; linkedin_url: string | null; portfolio_url: string | null;
+  skills: Skill[]; experience: Experience[]; education: Education[]; certifications: Certification[];
+  languages: Language[]; portfolio: PortfolioItem[];
+};
+export type ProfileResponse = { exists: boolean; source_resume_id: number | null; data: ProfileData };
+export type PreferencesData = {
+  titles: string[]; seniority: string[]; employment_types: string[]; remote_scopes: string[]; industries: string[];
+  salary_min: number | null; salary_currency: string; work_countries: string[]; excluded_countries: string[];
+};
+export type ResumeItem = {
+  id: number; filename: string; status: "pending" | "parsing" | "parsed" | "failed"; error: string | null;
+  is_primary: boolean; size: number; created_at: string | null; parsed: boolean;
+};
+
+export async function apiJson<T>(path: string, method: string, body: unknown): Promise<T> {
+  return api<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
