@@ -30,6 +30,23 @@ services:
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
+  worker:
+    build: ./backend
+    command: celery -A app.worker.celery_app worker --loglevel=info
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://blacklabs:${POSTGRES_PASSWORD:-blacklabs_dev}@db:5432/blacklabs
+      REDIS_URL: redis://redis:6379/0
+    volumes: [./backend:/srv]
+    depends_on: [backend]
+  beat:
+    build: ./backend
+    command: celery -A app.worker.celery_app beat --loglevel=info
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    volumes: [./backend:/srv]
+    depends_on: [backend]
   frontend:
     build: ./frontend
     environment:

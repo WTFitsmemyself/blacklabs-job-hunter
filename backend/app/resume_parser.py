@@ -48,18 +48,34 @@ def extract_pdf(path: Path) -> tuple[str, list[tuple[str, str]]]:
     return "\n".join(text_parts).strip(), links
 
 
-def links_to_profile(links: list[tuple[str, str]]) -> dict:
+def title_for_url(text: str, url: str) -> str | None:
+    """CVs often print 'Project name: https://...'. Use the words before the URL as the title."""
+    for line in text.splitlines():
+        if url in line:
+            prefix = line.split(url)[0].rstrip(" :-–—").strip()
+            if prefix:
+                return prefix
+    return None
+
+
+def links_to_profile(links: list[tuple[str, str]], text: str = "") -> dict:
     out: dict = {"linkedin_url": None, "portfolio_url": None, "portfolio": []}
+    m = re.search(r"linkedin\.com/in/[\w\-%]+", text)
+    if m:
+        out["linkedin_url"] = "https://www." + m.group(0)
     for anchor, uri in links:
         low = uri.lower()
         if low.startswith("mailto:"):
             continue
         if "linkedin.com" in low:
-            out["linkedin_url"] = out["linkedin_url"] or uri
+            out["linkedin_url"] = uri
         elif anchor.strip().lower() == "portfolio":
             out["portfolio_url"] = out["portfolio_url"] or uri
         elif anchor:
-            out["portfolio"].append({"title": anchor, "url": uri})
+            title = anchor
+            if anchor.lower().startswith("http"):
+                title = title_for_url(text, uri) or uri.split("//")[-1].split("/")[0]
+            out["portfolio"].append({"title": title, "url": uri})
     return out
 
 
@@ -89,5 +105,5 @@ async def parse_resume_file(path: Path) -> tuple[str, dict]:
     m = EMAIL.search(text)
     if m:
         data["email"] = m.group(0)
-    data.update({k: v for k, v in links_to_profile(links).items() if v})
+    data.update({k: v for k, v in links_to_profile(links, text).items() if v})
     return text, data

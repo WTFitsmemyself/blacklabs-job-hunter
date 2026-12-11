@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     allow_dev_login: bool = False
     data_dir: str = "/data"
     max_resume_mb: int = 5
+    auto_create_tables: bool = False
+    sync_interval_hours: int = 4
+    contact_email: str = ""
 
 
 settings = Settings()

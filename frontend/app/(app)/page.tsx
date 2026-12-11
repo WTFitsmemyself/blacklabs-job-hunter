@@ -11,7 +11,6 @@ const EMPTY: Overview = {
   vacancies: { total: null, delta: null, daily: [] },
   response_index: { value: null, offers: null, responses: null },
   salary_trend: [],
-  jobs: [],
 };
 
 export default function OverviewPage() {

@@ -3,24 +3,15 @@ import httpx
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api.v1.auth import current_user
+from app.api.v1.jobs import source_statuses
+from app.db import get_session
 from app.config import settings
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
-
-JOB_SOURCES = [
-    ("remotive", "Remotive"),
-    ("remoteok", "Remote OK"),
-    ("weworkremotely", "We Work Remotely"),
-    ("workingnomads", "Working Nomads"),
-    ("himalayas", "Himalayas"),
-    ("greenhouse", "Greenhouse boards"),
-    ("lever", "Lever boards"),
-    ("ashby", "Ashby boards"),
-]
-
 
 def item(key: str, name: str, group: str, status: str, detail: str) -> dict:
     return {"key": key, "name": name, "group": group, "status": status, "detail": detail}
@@ -64,7 +55,7 @@ async def check_llm() -> dict:
 
 
 @router.get("/status")
-async def status(_: dict = Depends(current_user)):
+async def status(_: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
     google_ok = bool(settings.google_client_id and settings.google_client_secret)
     items = [
         await check_db(),
@@ -74,5 +65,5 @@ async def status(_: dict = Depends(current_user)):
              "Client configured" if google_ok else "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"),
         item("gmail_send", "Gmail sending", "accounts", "unavailable", "Arrives in milestone M4"),
     ]
-    items += [item(k, n, "job sources", "unavailable", "Adapter arrives in milestone M2") for k, n in JOB_SOURCES]
+    items += [item(x["key"], x["name"], "job sources", x["status"], x["detail"]) for x in await source_statuses(session)]
     return {"items": items}

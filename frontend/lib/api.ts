@@ -29,7 +29,6 @@ export type Overview = {
   vacancies: { total: number | null; delta: number | null; daily: number[] };
   response_index: { value: number | null; offers: number | null; responses: number | null };
   salary_trend: { label: string; you: number; market: number }[];
-  jobs: unknown[];
 };
 
 export type Skill = { name: string; kind: "skill" | "tool" };
@@ -57,3 +56,17 @@ export type ResumeItem = {
 export async function apiJson<T>(path: string, method: string, body: unknown): Promise<T> {
   return api<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
+
+export type Job = {
+  id: number; title: string; company_name: string; company_logo: string | null; url: string; apply_url: string;
+  location_raw: string | null; remote_type: string; remote_regions: string[]; employment_type: string | null; seniority: string | null;
+  salary_min: number | null; salary_max: number | null; salary_currency: string | null; tags: string[];
+  posted_at: string; posted_known: boolean; source: string; source_name: string; source_home: string | null;
+  state: "saved" | "dismissed" | null; snippet: string; description?: string;
+};
+export type JobsResponse = { items: Job[]; total: number; page: number; pages: number };
+export type SourceInfo = {
+  key: string; name: string; home: string; kind: "feed" | "boards"; status: Status; detail: string; job_count: number;
+  last_new_count: number; last_success_at: string | null; min_interval_minutes: number; next_allowed_at: string | null; running: boolean;
+};
+export type Board = { id: number; provider: "greenhouse" | "lever" | "ashby"; token: string; company_name: string };

@@ -1,33 +1,13 @@
-import os, tempfile
-os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
-os.environ["ALLOW_DEV_LOGIN"] = "true"
-os.environ["DATA_DIR"] = tempfile.mkdtemp()
-
+import os
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.pool import StaticPool
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
-from app import db, llm
+from app import llm
 from app.main import app
 
 CV = Path(os.environ.get("TEST_CV", "/mnt/user-data/uploads/cv.pdf"))
-
-# One shared in-memory database for every connection
-db.engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False})
-db.SessionLocal = async_sessionmaker(db.engine, expire_on_commit=False)
-import app.api.v1.profile as profile_api
-profile_api.SessionLocal = db.SessionLocal
-app.dependency_overrides[db.get_session] = lambda: None  # replaced below
-
-
-async def _session():
-    async with db.SessionLocal() as s:
-        yield s
-
-app.dependency_overrides[db.get_session] = _session
 
 FAKE = {"full_name": "Hossein Nouri", "headline": "Senior Product Designer", "skills": [{"name": "Figma", "kind": "tool"}],
         "experience": [{"title": "Senior Product Designer", "company": "TOSAN TECHNO", "start": "Feb 2025", "end": "Present", "bullets": ["x"]}],

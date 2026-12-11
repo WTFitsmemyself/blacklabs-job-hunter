@@ -1,6 +1,6 @@
 # BlackLabs Job Hunter
 
-Milestones M0 (shell, sign-in, design system) and M1 (resume upload, AI parsing, editable profile). See the PRD for the full plan.
+Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) and M2 (job discovery). See the PRD for the full plan.
 
 ## Run it
 
@@ -33,6 +33,19 @@ Tests: `pip install -r backend/requirements-dev.txt && cd backend && python -m p
 
 Schema note: M1 creates tables on startup. Alembic migrations arrive before M2. Profile lists (skills, experience, and so on) are stored as JSON on one profile row instead of separate tables, since they are edited as a whole.
 
+## What works in M2
+
+- Job sources: Remotive, Remote OK, We Work Remotely, Working Nomads and Himalayas (public APIs and feeds), plus Greenhouse, Lever and Ashby company boards that you add in Settings.
+- Sync from Settings or Discover. A Celery worker and beat also sync every `SYNC_INTERVAL_HOURS` (default 4). Each source has a minimum interval (Remotive 6 hours, others 2 hours) and the app will not sync faster.
+- Jobs are cleaned (plain text, region, seniority, employment type, yearly salary when stated), and the same company plus title seen on two sources is listed once.
+- Discover Jobs: search, region, type, seniority, date, salary, sort, Saved and Dismissed tabs, a detail drawer with a link to the original posting. The Overview widgets and job cards now read real data.
+- Salary is only shown when the posting states a yearly figure. Nothing is estimated.
+- Settings shows each source as connected, disconnected or unavailable, with the real reason.
+
+First real sync: the parsers are tested on sample data written to each provider's documented format. Live responses may differ in small ways, so check each source's status after your first sync and tell me if one shows unavailable.
+
+Migrations: the Docker backend runs `alembic upgrade head` on start. Installs from M1 upgrade in place.
+
 ## Not built yet
 
-Job sources (M2), matching (M3), contacts, emails and sending (M4), tracking (M5), automation (M6).
+Matching (M3), contacts, emails and sending (M4), tracking (M5), automation (M6).
