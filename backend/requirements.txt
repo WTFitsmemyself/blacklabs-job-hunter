@@ -11,3 +11,6 @@ python-multipart==0.0.20
 pymupdf==1.25.1
 alembic==1.14.0
 celery[redis]==5.4.0
+cryptography==43.0.3
+reportlab==4.2.5
+dnspython==2.7.0

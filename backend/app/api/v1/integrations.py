@@ -55,15 +55,20 @@ async def check_llm() -> dict:
 
 
 @router.get("/status")
-async def status(_: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def status(user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
     google_ok = bool(settings.google_client_id and settings.google_client_secret)
+    from sqlalchemy import select
+    from app.models import GmailConnection
+    conn = (await session.execute(select(GmailConnection).where(GmailConnection.user_id == user["id"]))).scalar_one_or_none()
+    gmail_item = item("gmail_send", "Gmail sending", "accounts", "connected" if conn else "disconnected",
+                      f"Connected as {conn.email}" if conn else "Connect Gmail to send applications")
     items = [
         await check_db(),
         await check_redis(),
         await check_llm(),
         item("google_oauth", "Google sign-in", "accounts", "connected" if google_ok else "disconnected",
              "Client configured" if google_ok else "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"),
-        item("gmail_send", "Gmail sending", "accounts", "unavailable", "Arrives in milestone M4"),
+        gmail_item,
     ]
     items += [item(x["key"], x["name"], "job sources", x["status"], x["detail"]) for x in await source_statuses(session)]
     return {"items": items}

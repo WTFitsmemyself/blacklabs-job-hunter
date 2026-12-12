@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api.v1 import auth, integrations, jobs, matches, overview, profile
+from app.api.v1 import applications, auth, contacts, gmail, integrations, jobs, matches, overview, profile
 from app.db import init_db
 from app.config import settings
 
@@ -44,3 +44,6 @@ app.include_router(overview.router, prefix="/api/v1")
 app.include_router(profile.router, prefix="/api/v1")
 app.include_router(jobs.router, prefix="/api/v1")
 app.include_router(matches.router, prefix="/api/v1")
+app.include_router(contacts.router, prefix="/api/v1")
+app.include_router(applications.router, prefix="/api/v1")
+app.include_router(gmail.router, prefix="/api/v1")

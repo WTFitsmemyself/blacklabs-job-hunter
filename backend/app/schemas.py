@@ -64,3 +64,7 @@ class PreferencesData(BaseModel):
     salary_currency: str = "USD"
     work_countries: list[str] = Field(default_factory=list)
     excluded_countries: list[str] = Field(default_factory=list)
+    # Sending controls. Kept in preferences but edited from Settings and ignored by matching.
+    sending_enabled: bool = False
+    daily_send_cap: int = Field(default=10, ge=1, le=50)
+    send_delay_seconds: int = Field(default=60, ge=0, le=3600)

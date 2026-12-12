@@ -1,6 +1,6 @@
 # BlackLabs Job Hunter
 
-Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) M2 (job discovery) and M3 (matching). See the PRD for the full plan.
+Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) M2 (job discovery), M3 (matching) and M4 (contacts, tailored CVs, email drafts, Gmail sending). See the PRD for the full plan.
 
 ## Run it
 
@@ -58,6 +58,20 @@ Migrations: the Docker backend runs `alembic upgrade head` on start. Installs fr
 
 Limits: the AI sees the job text and a trimmed profile (no name or contact details). Set `AI_MATCHING_ENABLED=false` to keep everything on your machine. Embeddings are not used yet.
 
+## What works in M4
+
+- Contacts: Find public contacts reads the posting text (and the company page when the apply link leaves the job board, if robots.txt allows). Every address keeps the page it came from. Addresses whose domain has no mail server are dropped. Aggregator addresses and no-reply, press, support and similar inboxes are skipped. You can also add an address yourself. Nothing is guessed. Many postings list no email. Those become manual applications.
+- Prepare application: builds a CV tailored to the job from your profile, as a plain single-column PDF that applicant tracking systems can read. It only reorders skills and picks bullets. Anything the AI suggests that is not already in your profile is thrown away, and an invented number in a rewritten summary makes it fall back to your original. Without the AI, rules do the selection.
+- A first email draft is written by the AI with checks (names the company, says the CV is attached, no placeholders, no numbers that are not in your profile or the posting, not too similar to earlier emails). If the AI is down you get a plain template, labelled as one.
+- Email Center: edit the recipient, subject and message, choose tailored CV or master resume, preview the PDF, send a test to yourself, approve, then send after a final confirmation.
+- Safeguards: sending is off until you switch it on in Settings. Approval covers the exact recipient, subject, message and attachment, so any edit cancels it. Daily limit (default 10, resets at midnight UTC), minimum seconds between sends, no second email to the same address within 30 days, and a warning when you already applied to the same company. If Gmail does not confirm a send, it is not marked as sent and you are told to check your Sent folder before retrying.
+- Gmail uses the official API with only the send permission. The refresh token is stored encrypted. Every step is written to the audit log (`/api/v1/audit`).
+- Recruiters page lists the contacts found, with sources.
+
+Setup: add the Gmail redirect URI from `.env.example` in Google Cloud and enable the Gmail API. Connect Gmail from Settings.
+
+Not tested live: sending through Gmail and the contact search on real pages. Both are tested with stand-ins. Use "Send test to myself" first.
+
 ## Not built yet
 
-Contacts, emails and sending (M4), tracking (M5), automation (M6).
+Tracking and reply detection (M5), automation (M6).

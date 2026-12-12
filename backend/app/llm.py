@@ -8,6 +8,9 @@ import httpx
 from app.config import settings
 
 
+BACKOFF = 2  # seconds; tests set this to 0
+
+
 class LLMUnavailable(Exception):
     pass
 
@@ -57,5 +60,5 @@ async def chat_json(messages: list[dict], attempts: int = 3) -> dict:
             messages = messages + [{"role": "user", "content": "Return only one valid JSON object and nothing else."}]
         except LLMUnavailable as exc:
             last = exc
-            await asyncio.sleep(2 * (i + 1))
+            await asyncio.sleep(BACKOFF * (i + 1))
     raise last or LLMUnavailable("No answer from the model")

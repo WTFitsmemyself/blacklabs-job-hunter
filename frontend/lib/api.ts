@@ -1,7 +1,7 @@
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -13,7 +13,16 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, "The API is not reachable");
   }
-  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  if (!res.ok) {
+    let message = res.statusText, code: string | undefined;
+    try {
+      const body = await res.json();
+      const d = body?.detail;
+      if (typeof d === "string") message = d;
+      else if (d && typeof d === "object" && !Array.isArray(d)) { message = d.message ?? message; code = d.code; }
+    } catch {}
+    throw new ApiError(res.status, message, code);
+  }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
@@ -79,4 +88,25 @@ export type Match = {
 export type MatchStatus = {
   profile_ready: boolean; countries_set: boolean; ai_enabled: boolean; jobs: number; scored: number; fits: number; rejected: number;
   ai_reviewed: number; ai_pending: number; running: boolean; ai_error: string | null; last_run: string | null;
+};
+
+export type Contact = {
+  id: number; job_id: number; company_name: string; name: string | null; role: string | null; email: string; kind: "careers" | "person" | "manual";
+  source_url: string | null; source_type: "posting" | "page" | "user"; status: "published" | "unchecked" | "user_provided"; job_title?: string;
+};
+export type SendStatus = {
+  enabled: boolean; daily_cap: number; sent_today: number; remaining: number; delay_seconds: number; next_allowed_at: string | null;
+  gmail_connected: boolean; gmail_email: string | null;
+};
+export type AppListItem = {
+  id: number; status: "draft" | "approved" | "sent" | "applied_manually"; prep_status: "pending" | "working" | "ready" | "failed"; apply_mode: "email" | "manual";
+  job_title: string; company_name: string; to_email: string | null; sent_at: string | null; updated_at: string | null;
+};
+export type AppDetail = {
+  id: number; status: AppListItem["status"]; apply_mode: "email" | "manual"; prep_status: AppListItem["prep_status"]; prep_error: string | null;
+  attach: "tailored" | "master"; notes: string | null; contact_id: number | null; contacts: Contact[];
+  job: { id: number; title: string; company_name: string; url: string; apply_url: string; source_name: string };
+  draft: { to_email: string | null; subject: string; body: string; generated_by: "ai" | "template" | "user"; sent_at: string | null; approved: boolean; approval_outdated: boolean; send_error: string | null } | null;
+  cv: { changes: { method: "ai" | "rules"; skills_moved_up: number; bullets_left_out: number; summary_rewritten: boolean } } | null;
+  warnings: string[]; send: SendStatus;
 };

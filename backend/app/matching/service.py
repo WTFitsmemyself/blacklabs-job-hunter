@@ -16,14 +16,16 @@ log = logging.getLogger(__name__)
 _running: set[int] = set()
 _info: dict[int, dict] = {}
 AI_MIN_RULE_SCORE = 55
+SEND_KEYS = {"sending_enabled", "daily_send_cap", "send_delay_seconds"}
 
 
 async def load_inputs(session: AsyncSession, user_id: int) -> tuple[dict | None, dict, str | None]:
     p = (await session.execute(select(Profile).where(Profile.user_id == user_id))).scalar_one_or_none()
     pr = (await session.execute(select(Preferences).where(Preferences.user_id == user_id))).scalar_one_or_none()
     profile, prefs = (p.data if p else None), (pr.data if pr else {})
+    prefs_for_hash = {k: v for k, v in prefs.items() if k not in SEND_KEYS}
     ready = bool(profile and (profile.get("skills") or profile.get("experience")))
-    h = hashlib.sha1(json.dumps([profile, prefs, rules.VERSION], sort_keys=True, default=str).encode()).hexdigest() if ready else None
+    h = hashlib.sha1(json.dumps([profile, prefs_for_hash, rules.VERSION], sort_keys=True, default=str).encode()).hexdigest() if ready else None
     return (profile if ready else None), prefs, h
 
 

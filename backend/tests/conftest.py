@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app import db
+from app import db, llm
 import app.api.v1.profile as profile_api
 import app.sync as sync_mod
 import app.matching.service as match_service
@@ -22,6 +22,8 @@ db.SessionLocal = async_sessionmaker(db.engine, expire_on_commit=False)
 profile_api.SessionLocal = db.SessionLocal
 sync_mod.SessionLocal = db.SessionLocal
 match_service.SessionLocal = db.SessionLocal
+import app.applications.service as app_service
+app_service.SessionLocal = db.SessionLocal
 
 
 async def _session():
@@ -29,6 +31,9 @@ async def _session():
         yield s
 
 app.dependency_overrides[db.get_session] = _session
+
+
+llm.BACKOFF = 0
 
 
 @pytest.fixture(autouse=True)

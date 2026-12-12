@@ -3,6 +3,7 @@ import { RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SyncAllButton, syncSources, useSources } from "@/components/jobs/SourceSync";
+import { SendingCard } from "@/components/settings/SendingCard";
 import { StatusBadge } from "@/components/ui/StatusDot";
 import { api, ApiError, apiJson } from "@/lib/api";
 import type { Board, Integration, SourceInfo } from "@/lib/api";
@@ -119,6 +120,7 @@ export default function SettingsPage() {
           <p className="mt-2 text-xs text-muted">Jobs are read from each provider&apos;s public API or feed, at the pace they allow. Scheduled syncs also run in the background.</p>
         </section>
         <Boards onChanged={reload} />
+        <SendingCard onChanged={() => {}} />
         {loading && <p className="text-muted">Checking connections…</p>}
         {error && <p className="text-muted">Could not load connection status.</p>}
         {groups.map((g) => (
