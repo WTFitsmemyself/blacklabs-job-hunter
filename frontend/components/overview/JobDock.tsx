@@ -28,7 +28,7 @@ export function JobDock() {
 
   useEffect(() => { setPage(1); }, [date, remote, salary, type, level]);
   useEffect(() => {
-    const p = new URLSearchParams({ page: String(page), page_size: "3" });
+    const p = new URLSearchParams({ page: String(page), page_size: "3", sort: "match", hide_rejected: "true" });
     if (DATE[date]) p.set("posted_within_days", String(DATE[date]));
     if (remote !== "Remote") p.set("region", remote.replace("Remote ", "").replace(/^worldwide$/, "Worldwide"));
     if (SALARY[salary]) p.set("salary_min", String(SALARY[salary]));

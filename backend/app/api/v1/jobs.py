@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.auth import current_user
 from app.db import get_session
-from app.models import CompanyBoard, Job, JobSource, JobState
+from app.matching.service import load_inputs
+from app.models import CompanyBoard, Job, JobMatch, JobSource, JobState
 from app.sources import adapters
-from app.sync import aware, sync_source, utcnow
+from app.sync import aware, sync_and_score, utcnow
 
 router = APIRouter(tags=["jobs"])
 REGIONS = ["Worldwide", "Europe", "North America", "Latin America", "Middle East", "Asia", "Africa", "Oceania"]
@@ -62,7 +63,7 @@ async def trigger_sync(key: str, tasks: BackgroundTasks, _: dict = Depends(curre
     if last and utcnow() - last < timedelta(minutes=sd.min_interval_minutes):
         nxt = last + timedelta(minutes=sd.min_interval_minutes)
         raise HTTPException(429, f"{sd.name} asks for at most one sync every {sd.min_interval_minutes // 60 or 1} hours. Next sync allowed at {nxt:%H:%M} UTC.")
-    tasks.add_task(sync_source, key)
+    tasks.add_task(sync_and_score, key)
     return {"queued": key}
 
 
@@ -111,7 +112,16 @@ async def remove_board(board_id: int, _: dict = Depends(current_user), session: 
 
 # ---------- jobs ----------
 
-def job_out(j: Job, state: str | None, full: bool = False) -> dict:
+def match_out(m: JobMatch | None) -> dict | None:
+    if m is None:
+        return None
+    r = m.reasons or {}
+    return {"score": m.score, "method": m.method, "gate_failed": m.gate_failed, "skills": m.skills_score, "experience": m.experience_score,
+            "seniority": m.seniority_score, "industry": m.industry_score, "remote": m.remote_score,
+            "summary": r.get("summary"), "strengths": r.get("strengths", []), "gaps": r.get("gaps", []), "notes": r.get("notes", [])}
+
+
+def job_out(j: Job, state: str | None, m: JobMatch | None = None, full: bool = False) -> dict:
     sd = adapters.SOURCES.get(j.source)
     d = {
         "id": j.id, "title": j.title, "company_name": j.company_name, "company_logo": j.company_logo, "url": j.url,
@@ -120,7 +130,7 @@ def job_out(j: Job, state: str | None, full: bool = False) -> dict:
         "salary_min": j.salary_min, "salary_max": j.salary_max, "salary_currency": j.salary_currency, "tags": (j.tags or [])[:8],
         "posted_at": (aware(j.posted_at) or aware(j.first_seen_at)).isoformat(), "posted_known": j.posted_at is not None,
         "source": j.source, "source_name": sd.name if sd else j.source, "source_home": sd.home if sd else None, "state": state,
-        "snippet": (j.description or "")[:280],
+        "snippet": (j.description or "")[:280], "match": match_out(m),
     }
     if full:
         d["description"] = j.description
@@ -136,7 +146,8 @@ async def list_jobs(
     q: str | None = None, region: str | None = None, remote: Literal["remote", "any"] = "remote",
     employment_type: str | None = None, seniority: str | None = None, source: str | None = None,
     salary_min: int | None = Query(None, ge=0), posted_within_days: int | None = Query(None, ge=1, le=365),
-    state: Literal["saved", "dismissed", "all"] | None = None, sort: Literal["newest", "salary"] = "newest",
+    state: Literal["saved", "dismissed", "all"] | None = None, sort: Literal["newest", "salary", "match"] = "newest",
+    min_score: int | None = Query(None, ge=0, le=100), matched: bool = False, hide_rejected: bool = False,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=50),
     user: dict = Depends(current_user), session: AsyncSession = Depends(get_session),
 ):
@@ -163,7 +174,17 @@ async def list_jobs(
         conds.append(when >= utcnow() - timedelta(days=posted_within_days))
 
     st = JobState.state
-    base = select(Job, st).outerjoin(JobState, and_(JobState.job_id == Job.id, JobState.user_id == user["id"])).where(*conds)
+    _, _, h = await load_inputs(session, user["id"])
+    base = (select(Job, st, JobMatch)
+            .outerjoin(JobState, and_(JobState.job_id == Job.id, JobState.user_id == user["id"]))
+            .outerjoin(JobMatch, and_(JobMatch.job_id == Job.id, JobMatch.user_id == user["id"], JobMatch.profile_hash == (h or "none")))
+            .where(*conds))
+    if matched or min_score is not None:
+        base = base.where(JobMatch.id.is_not(None), JobMatch.gate_failed.is_(None))
+    if min_score is not None:
+        base = base.where(JobMatch.score >= min_score)
+    if hide_rejected:
+        base = base.where(or_(JobMatch.id.is_(None), JobMatch.gate_failed.is_(None)))
     if state == "saved":
         base = base.where(st == "saved")
     elif state == "dismissed":
@@ -172,9 +193,14 @@ async def list_jobs(
         base = base.where(or_(st.is_(None), st != "dismissed"))
 
     total = (await session.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
-    order = [func.coalesce(Job.salary_max, Job.salary_min).desc().nulls_last(), when.desc()] if sort == "salary" else [when.desc(), Job.id.desc()]
+    if sort == "salary":
+        order = [func.coalesce(Job.salary_max, Job.salary_min).desc().nulls_last(), when.desc()]
+    elif sort == "match":
+        order = [JobMatch.score.desc().nulls_last(), when.desc(), Job.id.desc()]
+    else:
+        order = [when.desc(), Job.id.desc()]
     rows = (await session.execute(base.order_by(*order).limit(page_size).offset((page - 1) * page_size))).all()
-    return {"items": [job_out(j, s) for j, s in rows], "total": total, "page": page, "pages": max(1, -(-total // page_size))}
+    return {"items": [job_out(j, s, m) for j, s, m in rows], "total": total, "page": page, "pages": max(1, -(-total // page_size))}
 
 
 @router.get("/jobs/{job_id}")
@@ -183,7 +209,9 @@ async def get_job(job_id: int, user: dict = Depends(current_user), session: Asyn
     if not j:
         raise HTTPException(404, "Job not found")
     s = (await session.execute(select(JobState.state).where(JobState.job_id == job_id, JobState.user_id == user["id"]))).scalar_one_or_none()
-    return job_out(j, s, full=True)
+    _, _, h = await load_inputs(session, user["id"])
+    m = (await session.execute(select(JobMatch).where(JobMatch.job_id == job_id, JobMatch.user_id == user["id"], JobMatch.profile_hash == (h or "none")))).scalar_one_or_none()
+    return job_out(j, s, m, full=True)
 
 
 class StateIn(BaseModel):

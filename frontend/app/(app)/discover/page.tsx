@@ -28,7 +28,7 @@ function Discover() {
   const [level, setLevel] = useState("Any level");
   const [when, setWhen] = useState("Any time");
   const [salary, setSalary] = useState("Any salary");
-  const [sort, setSort] = useState<"newest" | "salary">("newest");
+  const [sort, setSort] = useState<"newest" | "salary" | "match">("newest");
   const [tab, setTab] = useState<"" | "saved" | "dismissed">("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<JobsResponse | null>(null);
@@ -83,7 +83,8 @@ function Discover() {
           <FilterSelect label="Seniority" value={level} onChange={setLevel} options={LEVELS} />
           <FilterSelect label="Date posted" value={when} onChange={setWhen} options={Object.keys(WHEN)} />
           <FilterSelect label="Salary" value={salary} onChange={setSalary} options={Object.keys(SALARY)} />
-          <FilterSelect label="Sort" value={sort === "newest" ? "Newest" : "Highest salary"} onChange={(v) => setSort(v === "Newest" ? "newest" : "salary")} options={["Newest", "Highest salary"]} />
+          <FilterSelect label="Sort" value={{ newest: "Newest", salary: "Highest salary", match: "Best match" }[sort]}
+            onChange={(v) => setSort(v === "Newest" ? "newest" : v === "Best match" ? "match" : "salary")} options={["Newest", "Best match", "Highest salary"]} />
         </div>
         {salary !== "Any salary" && <p className="text-xs text-muted">Only jobs that list a salary are shown. Many postings do not.</p>}
         <div role="tablist" className="flex gap-2">

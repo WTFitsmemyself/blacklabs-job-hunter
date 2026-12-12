@@ -62,7 +62,7 @@ export type Job = {
   location_raw: string | null; remote_type: string; remote_regions: string[]; employment_type: string | null; seniority: string | null;
   salary_min: number | null; salary_max: number | null; salary_currency: string | null; tags: string[];
   posted_at: string; posted_known: boolean; source: string; source_name: string; source_home: string | null;
-  state: "saved" | "dismissed" | null; snippet: string; description?: string;
+  state: "saved" | "dismissed" | null; snippet: string; description?: string; match: Match | null;
 };
 export type JobsResponse = { items: Job[]; total: number; page: number; pages: number };
 export type SourceInfo = {
@@ -70,3 +70,13 @@ export type SourceInfo = {
   last_new_count: number; last_success_at: string | null; min_interval_minutes: number; next_allowed_at: string | null; running: boolean;
 };
 export type Board = { id: number; provider: "greenhouse" | "lever" | "ashby"; token: string; company_name: string };
+
+export type MatchEvidence = { point: string; evidence: string | null };
+export type Match = {
+  score: number; method: "rules" | "ai"; gate_failed: string | null; skills: number; experience: number; seniority: number;
+  industry: number; remote: number; summary: string | null; strengths: MatchEvidence[]; gaps: MatchEvidence[]; notes: string[];
+};
+export type MatchStatus = {
+  profile_ready: boolean; countries_set: boolean; ai_enabled: boolean; jobs: number; scored: number; fits: number; rejected: number;
+  ai_reviewed: number; ai_pending: number; running: boolean; ai_error: string | null; last_run: string | null;
+};

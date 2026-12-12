@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import type { Job } from "@/lib/api";
 import { jobChips, timeAgo } from "@/lib/format";
 import { CompanyMark } from "./JobCard";
+import { MatchBreakdown } from "./MatchBreakdown";
 
 export function JobDrawer({ job, onClose, onState }: { job: Job; onClose: () => void; onState: (j: Job, s: "saved" | "dismissed" | "none") => void }) {
   const [full, setFull] = useState<Job | null>(null);
@@ -46,6 +47,7 @@ export function JobDrawer({ job, onClose, onState }: { job: Job; onClose: () => 
           </button>
           <button onClick={() => { onState(job, "dismissed"); onClose(); }} className="pill px-5 py-2.5 text-sm">Dismiss</button>
         </div>
+        <MatchBreakdown match={j.match} />
         <div className="mt-8 whitespace-pre-wrap text-sm leading-relaxed">
           {full ? full.description || "This posting has no description." : <span className="text-muted">Loading description…</span>}
         </div>

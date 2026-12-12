@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     auto_create_tables: bool = False
     sync_interval_hours: int = 4
     contact_email: str = ""
+    ai_matching_enabled: bool = True
 
 
 settings = Settings()

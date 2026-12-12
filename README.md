@@ -1,6 +1,6 @@
 # BlackLabs Job Hunter
 
-Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) and M2 (job discovery). See the PRD for the full plan.
+Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) M2 (job discovery) and M3 (matching). See the PRD for the full plan.
 
 ## Run it
 
@@ -46,6 +46,18 @@ First real sync: the parsers are tested on sample data written to each provider'
 
 Migrations: the Docker backend runs `alembic upgrade head` on start. Installs from M1 upgrade in place.
 
+## What works in M3
+
+- Every remote job gets a quick score from rules: skills overlap, title fit, experience years, seniority, industry and remote eligibility. Weights: skills 35, experience 15, seniority 15, industry 15, remote eligibility 20.
+- Hard requirements rule a job out with a stated reason: open only to countries you cannot work from, an excluded country, pay below your minimum, an employment type you do not want, or a level two steps away from yours.
+- The best candidates are then reviewed by the AI (15 after each sync, 30 per click on "Review more with AI"). It scores skills, experience, seniority and industry, and explains why, with quotes from the posting. Quotes that are not in the posting are dropped.
+- If the gateway is down, quick scores stay and the page says AI review is paused. Scores update when you edit your profile or preferences.
+- Recommended Jobs, the Overview cards and the job drawer show the score and breakdown. Quick scores are labelled as such.
+- Eligibility needs the countries you can work from (My Profile, Job preferences). Without them it stays neutral, and the Recommended page says so.
+- Postings that mention sanctions or export restrictions get a caution when your work countries include a sanctioned country. It does not rule the job out.
+
+Limits: the AI sees the job text and a trimmed profile (no name or contact details). Set `AI_MATCHING_ENABLED=false` to keep everything on your machine. Embeddings are not used yet.
+
 ## Not built yet
 
-Matching (M3), contacts, emails and sending (M4), tracking (M5), automation (M6).
+Contacts, emails and sending (M4), tracking (M5), automation (M6).

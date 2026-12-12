@@ -109,3 +109,22 @@ class JobState(Base):
     job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
     state: Mapped[str] = mapped_column(String(10))  # saved, dismissed
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class JobMatch(Base):
+    __tablename__ = "job_matches"
+    __table_args__ = (UniqueConstraint("user_id", "job_id"), Index("ix_job_matches_rank", "user_id", "score"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    profile_hash: Mapped[str] = mapped_column(String(40))
+    score: Mapped[int] = mapped_column(Integer)
+    skills_score: Mapped[int] = mapped_column(Integer)
+    experience_score: Mapped[int] = mapped_column(Integer)
+    seniority_score: Mapped[int] = mapped_column(Integer)
+    industry_score: Mapped[int] = mapped_column(Integer)
+    remote_score: Mapped[int] = mapped_column(Integer)
+    gate_failed: Mapped[str | None] = mapped_column(Text)
+    reasons: Mapped[dict] = mapped_column(Json, default=dict)
+    method: Mapped[str] = mapped_column(String(10), default="rules")  # rules or ai
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -108,3 +108,12 @@ async def sync_source(key: str, *, force: bool = False) -> dict:
 
 async def sync_all() -> dict:
     return {k: await sync_source(k) for k in adapters.SOURCES}
+
+
+async def sync_and_score(key: str) -> dict:
+    from app.matching.service import score_all_users  # local import avoids a cycle at startup
+
+    result = await sync_source(key)
+    if result.get("new"):
+        await score_all_users()
+    return result

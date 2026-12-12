@@ -1,7 +1,7 @@
 "use client";
 import { Check, ExternalLink, Heart, X } from "lucide-react";
 import { Chip } from "@/components/ui/Chip";
-import { MatchGauge } from "@/components/ui/MatchGauge";
+import { MatchGauge, matchLabel } from "@/components/ui/MatchGauge";
 import type { Job } from "@/lib/api";
 import { jobChips, timeAgo } from "@/lib/format";
 
@@ -21,6 +21,18 @@ export function CompanyMark({ job, size = 44 }: { job: Pick<Job, "company_logo" 
   );
 }
 
+export function MatchBadge({ job }: { job: Job }) {
+  const m = job.match;
+  if (!m) return <p className="mt-3 text-xs text-muted">Not scored yet</p>;
+  if (m.gate_failed) return <p className="mt-3 text-xs text-muted">Not a fit: {m.gate_failed}</p>;
+  return (
+    <p className="mt-3 text-xs">
+      <span className="rounded-full bg-lime px-2.5 py-1 font-medium text-limeink tnum">{m.score}% match</span>
+      <span className="ml-2 text-muted">{m.method === "ai" ? "AI-reviewed" : "Quick score"}</span>
+    </p>
+  );
+}
+
 export function JobCard({ job, onOpen, onState, withGauge }: Props) {
   const saved = job.state === "saved";
   return (
@@ -36,12 +48,16 @@ export function JobCard({ job, onOpen, onState, withGauge }: Props) {
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">{jobChips(job).map((c, i) => <Chip key={i}>{c}</Chip>)}</div>
+        {!withGauge && <MatchBadge job={job} />}
         <p className="mt-4 text-xs text-muted">
           via <a href={job.source_home ?? job.url} target="_blank" rel="noopener noreferrer" className="underline">{job.source_name}</a>
         </p>
       </div>
       <div className="flex items-center gap-4 sm:flex-col sm:justify-between">
-        {withGauge && <MatchGauge value={null} size={108} label="Not scored" />}
+        {withGauge && (
+          <MatchGauge size={108} value={job.match && !job.match.gate_failed ? job.match.score : null}
+            label={!job.match ? "Not scored" : job.match.gate_failed ? "Not a fit" : matchLabel(job.match.score)} />
+        )}
         <div className="flex items-center gap-2">
           <button aria-label={saved ? "Remove from saved" : "Save job"} aria-pressed={saved} onClick={() => onState(job, saved ? "none" : "saved")}
             className={`grid h-11 w-11 place-items-center rounded-full ${saved ? "bg-lime text-limeink" : "border border-line hover:bg-white/5"}`}>

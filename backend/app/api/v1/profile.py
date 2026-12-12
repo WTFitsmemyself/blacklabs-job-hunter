@@ -12,6 +12,7 @@ from app.api.v1.auth import current_user
 from app.config import settings
 from app.db import SessionLocal, get_session
 from app.models import Preferences, Profile, Resume
+from app.matching.service import score_user
 from app.resume_parser import parse_resume_file
 from app.schemas import PreferencesData, ProfileData
 
@@ -45,6 +46,7 @@ async def run_parse(resume_id: int) -> None:
             return
         r.status, r.error = "parsing", None
         await session.commit()
+        created = False
         try:
             text, data = await parse_resume_file(resume_dir() / r.file_key)
             r.text, r.parsed_json, r.status = text, data, "parsed"
@@ -52,11 +54,14 @@ async def run_parse(resume_id: int) -> None:
             # Fill the profile automatically only the first time. After that the user decides.
             if profile is None:
                 session.add(Profile(user_id=r.user_id, data=data, source_resume_id=r.id))
+                created = True
         except (ValueError, llm.LLMUnavailable, llm.LLMBadOutput) as exc:
             r.status, r.error = "failed", str(exc)
         except Exception:  # noqa: BLE001
             r.status, r.error = "failed", "Unexpected error while reading this resume"
         await session.commit()
+        if created:
+            await score_user(r.user_id)
 
 
 @router.get("/resumes")
@@ -141,7 +146,7 @@ async def get_profile(user: dict = Depends(current_user), session: AsyncSession 
 
 
 @router.put("/profile")
-async def save_profile(body: ProfileData, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def save_profile(body: ProfileData, tasks: BackgroundTasks, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
     p = (await session.execute(select(Profile).where(Profile.user_id == user["id"]))).scalar_one_or_none()
     if p is None:
         p = Profile(user_id=user["id"], data=body.model_dump())
@@ -149,11 +154,12 @@ async def save_profile(body: ProfileData, user: dict = Depends(current_user), se
     else:
         p.data = body.model_dump()
     await session.commit()
+    tasks.add_task(score_user, user["id"])
     return {"exists": True, "source_resume_id": p.source_resume_id, "data": p.data}
 
 
 @router.post("/profile/apply-resume/{resume_id}")
-async def apply_resume(resume_id: int, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def apply_resume(resume_id: int, tasks: BackgroundTasks, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
     """Replace the profile with what was parsed from this resume. The UI asks for confirmation first."""
     r = await owned_resume(session, user["id"], resume_id)
     if r.parsed_json is None:
@@ -165,6 +171,7 @@ async def apply_resume(resume_id: int, user: dict = Depends(current_user), sessi
     else:
         p.data, p.source_resume_id = r.parsed_json, r.id
     await session.commit()
+    tasks.add_task(score_user, user["id"])
     return {"exists": True, "source_resume_id": r.id, "data": p.data}
 
 
@@ -175,11 +182,12 @@ async def get_preferences(user: dict = Depends(current_user), session: AsyncSess
 
 
 @router.put("/preferences")
-async def save_preferences(body: PreferencesData, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def save_preferences(body: PreferencesData, tasks: BackgroundTasks, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
     p = (await session.execute(select(Preferences).where(Preferences.user_id == user["id"]))).scalar_one_or_none()
     if p is None:
         session.add(Preferences(user_id=user["id"], data=body.model_dump()))
     else:
         p.data = body.model_dump()
     await session.commit()
+    tasks.add_task(score_user, user["id"])
     return body.model_dump()
