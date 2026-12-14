@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 _running: set[int] = set()
 _info: dict[int, dict] = {}
 AI_MIN_RULE_SCORE = 55
-SEND_KEYS = {"sending_enabled", "daily_send_cap", "send_delay_seconds"}
+SEND_KEYS = {"sending_enabled", "daily_send_cap", "send_delay_seconds", "follow_up_days"}
 
 
 async def load_inputs(session: AsyncSession, user_id: int) -> tuple[dict | None, dict, str | None]:

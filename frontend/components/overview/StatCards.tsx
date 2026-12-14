@@ -32,7 +32,7 @@ export function ResponseIndexCard({ data }: { data: Overview["response_index"] }
   return (
     <GlassCard title="Response index" href="/analytics" className="w-full">
       <div className="tnum text-[34px] font-light">{data.value == null ? "—" : data.value.toFixed(2)}</div>
-      <div className="mt-3 flex justify-between text-xs text-white/70"><span>Sent</span><span>Responses</span></div>
+      <div className="mt-3 flex justify-between text-xs text-white/70"><span>{data.offers == null ? "Sent" : `${data.offers} sent`}</span><span>{data.responses == null ? "Replies" : `${data.responses} replies`}</span></div>
       <div className="mt-2 h-2 rounded-full bg-white/20">
         <div className="h-2 rounded-full bg-white" style={{ width: `${Math.min(100, (data.value ?? 0) * 100)}%` }} />
       </div>

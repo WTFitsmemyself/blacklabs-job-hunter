@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import type { AppListItem } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 
-const LABEL: Record<string, string> = { draft: "Draft", approved: "Approved", sent: "Sent", applied_manually: "Applied by hand" };
+const LABEL: Record<string, string> = { draft: "Draft", approved: "Approved", sent: "Sent", applied_manually: "Applied by hand", responded: "Responded", interview: "Interview", offer: "Offer", rejected: "Rejected", withdrawn: "Withdrawn" };
 
 function EmailCenter() {
   const router = useRouter();
@@ -31,7 +31,7 @@ function EmailCenter() {
               className={`dock-card block w-full p-4 text-left ${open === a.id ? "!border-lime" : ""}`}>
               <p className="truncate text-sm">{a.job_title}</p>
               <p className="truncate text-xs text-muted">{a.company_name}</p>
-              <p className="mt-2 text-xs"><span className={`rounded-full px-2 py-0.5 ${a.status === "sent" ? "bg-lime text-limeink" : "border border-line"}`}>
+              <p className="mt-2 text-xs"><span className={`rounded-full px-2 py-0.5 ${a.sent_at ? "bg-lime text-limeink" : "border border-line"}`}>
                 {a.prep_status === "working" || a.prep_status === "pending" ? "Preparing" : a.prep_status === "failed" ? "Needs attention" : LABEL[a.status]}</span>
                 {a.apply_mode === "manual" && a.status !== "applied_manually" && <span className="ml-2 text-muted">manual</span>}
                 {a.sent_at && <span className="ml-2 text-muted">{timeAgo(a.sent_at)}</span>}</p>

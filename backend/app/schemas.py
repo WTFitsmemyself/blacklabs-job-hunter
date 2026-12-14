@@ -68,3 +68,4 @@ class PreferencesData(BaseModel):
     sending_enabled: bool = False
     daily_send_cap: int = Field(default=10, ge=1, le=50)
     send_delay_seconds: int = Field(default=60, ge=0, le=3600)
+    follow_up_days: int = Field(default=7, ge=1, le=60)

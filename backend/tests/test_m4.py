@@ -67,10 +67,10 @@ def test_email_checks_catch_problems():
 
 # ---------- full flow ----------
 
-def connect_gmail(user_id=1):
+def connect_gmail(user_id=1, scopes="send"):
     async def go():
         async with db.SessionLocal() as s:
-            s.add(GmailConnection(user_id=user_id, email="me@workspace.test", refresh_token_enc=encrypt("refresh")))
+            s.add(GmailConnection(user_id=user_id, email="me@workspace.test", refresh_token_enc=encrypt("refresh"), scopes=scopes))
             await s.commit()
     asyncio.run(go())
 
@@ -88,11 +88,13 @@ def flow(client, monkeypatch):
     client.post("/api/v1/sources/remotive/sync")
     sent = []
 
-    async def fake_send(refresh, msg):
+    async def fake_send(refresh, msg, thread_id=None):
         sent.append(msg)
+        client.thread_ids.append(thread_id)
         return {"id": f"m{len(sent)}", "thread_id": f"t{len(sent)}"}
     monkeypatch.setattr(gmail, "send_message", fake_send)
     client.sent = sent
+    client.thread_ids = []
     ids = [j["id"] for j in client.get("/api/v1/jobs?sort=newest").json()["items"]]
     client.job_ids = ids
     return client
@@ -174,7 +176,7 @@ def test_unconfirmed_send_is_not_marked_sent(flow, monkeypatch):
     c.put("/api/v1/send/settings", json={"sending_enabled": True, "daily_send_cap": 5, "send_delay_seconds": 0})
     c.post(f"/api/v1/applications/{a}/approve")
 
-    async def boom(refresh, msg):
+    async def boom(refresh, msg, thread_id=None):
         raise gmail.AmbiguousSend("No answer from Gmail. Check your Sent folder before trying again.")
     monkeypatch.setattr(gmail, "send_message", boom)
     r = c.post(f"/api/v1/applications/{a}/send", json={})

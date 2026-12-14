@@ -23,6 +23,8 @@ profile_api.SessionLocal = db.SessionLocal
 sync_mod.SessionLocal = db.SessionLocal
 match_service.SessionLocal = db.SessionLocal
 import app.applications.service as app_service
+import app.replies as reply_mod
+reply_mod.SessionLocal = db.SessionLocal
 app_service.SessionLocal = db.SessionLocal
 
 
@@ -47,6 +49,7 @@ def fresh_db():
             await conn.run_sync(db.Base.metadata.drop_all)
             await conn.run_sync(db.Base.metadata.create_all)
     asyncio.run(reset())
+    reply_mod._last_checked.clear()
 
 
 @pytest.fixture()

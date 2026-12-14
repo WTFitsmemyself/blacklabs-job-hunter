@@ -87,3 +87,32 @@ async def generate(profile: dict, job, contact_name: str | None, strengths: list
     except (llm.LLMUnavailable, llm.LLMBadOutput):
         pass
     return template(profile, job, contact_name), "template"
+
+
+def followup_template(profile: dict, job, contact_name: str | None, sent_on: str) -> dict:
+    me = profile.get("full_name") or ""
+    who = f"Hello {contact_name}," if contact_name else "Hello,"
+    body = (f"{who}\n\nI wanted to follow up on my application for the {job.title} role at {job.company_name}, which I sent on {sent_on}. "
+            f"I'm still very interested and happy to share anything else that would help.\n\nThank you,\n{me}")
+    return {"body": body}
+
+
+async def generate_followup(profile: dict, job, contact_name: str | None, sent_on: str, n: int, original_body: str) -> tuple[dict, str]:
+    ctx = (f"Candidate: {profile.get('full_name')}, {profile.get('headline')}\nJob: {job.title} at {job.company_name}\n"
+           f"The application email was sent on {sent_on} and has had no reply. This is follow-up number {n}.\n"
+           f"Greet: {contact_name or 'no name known, start with Hello,'}\n\nOriginal email:\n{original_body[:1500]}")
+    system = ("You write a short, polite, human follow-up to an unanswered job application. 40 to 80 words. Name the role. Add no new claims, "
+              "numbers or requests beyond asking whether they need anything more. Plain text, no markdown, no placeholders. Sign with the "
+              "candidate's name. Reply with one JSON object: {\"body\": \"...\"}.")
+    try:
+        out = await llm.chat_json([{"role": "system", "content": system}, {"role": "user", "content": ctx}], attempts=2)
+        body = str(out.get("body") or "").strip()
+        allowed = set(re.findall(r"\d+(?:[.,]\d+)?", sent_on + json.dumps(profile) + job.title))
+        first = (profile.get("full_name") or "x").split()[0].lower()
+        ok = (body and len(body.split()) <= 110 and (job.title.lower() in body.lower() or job.company_name.lower() in body.lower())
+              and set(re.findall(r"\d+(?:[.,]\d+)?", body)) <= allowed and first in body.lower() and not re.search(r"[\[\{<][^\]\}>]{0,30}[\]\}>]", body))
+        if ok:
+            return {"body": body}, "ai"
+    except (llm.LLMUnavailable, llm.LLMBadOutput):
+        pass
+    return followup_template(profile, job, contact_name, sent_on), "template"

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.auth import current_user
 from app.db import get_session
-from app.models import Job, Preferences
+from app.models import Application, Job, Preferences
 from app.sync import aware, utcnow
 
 router = APIRouter(prefix="/overview", tags=["overview"])
@@ -48,10 +48,14 @@ async def overview(user: dict = Depends(current_user), session: AsyncSession = D
             names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
             salary_trend = [{"label": names[m - 1], "you": floor, "market": round(sum(months[(y, m)]) / len(months[(y, m)]))} for y, m in keys]
 
+    sent_n = (await session.execute(select(func.count()).select_from(Application).where(
+        Application.user_id == user["id"], Application.status.in_(["sent", "applied_manually", "responded", "interview", "offer", "rejected", "withdrawn"])))).scalar_one()
+    resp_n = (await session.execute(select(func.count()).select_from(Application).where(
+        Application.user_id == user["id"], Application.status.in_(["responded", "interview", "offer", "rejected"])))).scalar_one()
     return {
         "has_data": total > 0,
         "jobs_by_seniority": {k: (by_level[k] if total else None) for k in ("junior", "mid", "senior")},
         "vacancies": {"total": total if total else None, "delta": new_24h if total else None, "daily": daily_list if total else []},
-        "response_index": {"value": None, "offers": None, "responses": None},
+        "response_index": {"value": round(resp_n / sent_n, 2) if sent_n else None, "offers": sent_n or None, "responses": resp_n if sent_n else None},
         "salary_trend": salary_trend,
     }

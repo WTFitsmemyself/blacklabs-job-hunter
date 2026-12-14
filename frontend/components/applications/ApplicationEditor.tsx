@@ -35,7 +35,7 @@ export function ApplicationEditor({ id, onChanged }: { id: number; onChanged: ()
   }, [preparing, load, onChanged]);
 
   const dirty = d?.draft ? JSON.stringify([to, subject, body]) !== saved.current : false;
-  const sent = d?.status === "sent";
+  const sent = !!d?.draft?.sent_at;
 
   async function run<T>(fn: () => Promise<T>, ok?: string) {
     setBusy(true); setMsg(null);

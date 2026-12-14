@@ -8,7 +8,7 @@ from app.api.v1.auth import current_user
 from app.audit import audit
 from app.config import settings
 from app.db import get_session
-from app.gmail import SCOPE
+from app.gmail import SCOPE, SCOPE_WITH_REPLIES
 from app.models import GmailConnection
 from app.security import encrypt
 
@@ -16,14 +16,15 @@ router = APIRouter(prefix="/gmail", tags=["gmail"])
 oauth = OAuth()
 if settings.google_client_id:
     oauth.register(name="gmail", client_id=settings.google_client_id, client_secret=settings.google_client_secret,
-                   server_metadata_url="https://accounts.google.com/.well-known/openid-configuration", client_kwargs={"scope": SCOPE})
+                   server_metadata_url="https://accounts.google.com/.well-known/openid-configuration", client_kwargs={"scope": SCOPE_WITH_REPLIES})
 
 
 @router.get("/connect")
-async def connect(request: Request, user: dict = Depends(current_user)):
+async def connect(request: Request, replies: bool = False, user: dict = Depends(current_user)):
     if not hasattr(oauth, "gmail"):
         raise HTTPException(503, "Google OAuth is not configured")
-    extra = {"access_type": "offline", "prompt": "consent", "login_hint": user["email"]}
+    # Sending only by default. Reply detection (headers only) is a separate, explicit opt-in.
+    extra = {"access_type": "offline", "prompt": "consent", "login_hint": user["email"], "scope": SCOPE_WITH_REPLIES if replies else SCOPE}
     if settings.google_workspace_domain:
         extra["hd"] = settings.google_workspace_domain
     return await oauth.gmail.authorize_redirect(request, f"{settings.backend_url}/api/v1/gmail/callback", **extra)
@@ -40,12 +41,13 @@ async def callback(request: Request, user: dict = Depends(current_user), session
     if "gmail.send" not in (token.get("scope") or "") or not refresh:
         return RedirectResponse(f"{back}?gmail=incomplete")
     email = (token.get("userinfo") or {}).get("email") or user["email"]
+    scopes = "send,replies" if "gmail.metadata" in (token.get("scope") or "") else "send"
     row = (await session.execute(select(GmailConnection).where(GmailConnection.user_id == user["id"]))).scalar_one_or_none()
     if row:
-        row.email, row.refresh_token_enc = email, encrypt(refresh)
+        row.email, row.refresh_token_enc, row.scopes = email, encrypt(refresh), scopes
     else:
-        session.add(GmailConnection(user_id=user["id"], email=email, refresh_token_enc=encrypt(refresh)))
-    audit(session, user["id"], "user", "gmail_connected", "gmail", None, email=email)
+        session.add(GmailConnection(user_id=user["id"], email=email, refresh_token_enc=encrypt(refresh), scopes=scopes))
+    audit(session, user["id"], "user", "gmail_connected", "gmail", None, email=email, scopes=scopes)
     await session.commit()
     return RedirectResponse(f"{back}?gmail=connected")
 

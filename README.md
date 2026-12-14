@@ -1,6 +1,6 @@
 # BlackLabs Job Hunter
 
-Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) M2 (job discovery), M3 (matching) and M4 (contacts, tailored CVs, email drafts, Gmail sending). See the PRD for the full plan.
+Milestones M0 (shell, sign-in, design system), M1 (resume upload, AI parsing, editable profile) M2 (job discovery), M3 (matching), M4 (contacts, tailored CVs, email drafts, Gmail sending) and M5 (tracking, replies, follow-ups, analytics). See the PRD for the full plan.
 
 ## Run it
 
@@ -72,6 +72,17 @@ Setup: add the Gmail redirect URI from `.env.example` in Google Cloud and enable
 
 Not tested live: sending through Gmail and the contact search on real pages. Both are tested with stand-ins. Use "Send test to myself" first.
 
+## What works in M5
+
+- Applications page: every application with its stage (Prepared, Ready to send, Sent, Responded, Interview, Offer, Rejected), match score, recipient, follow-up date, and flags for new replies, bounces and follow-ups due. Click one for replies, status, notes, a reminder date and a history of what happened. Applications you made by hand can be tracked too.
+- Reply detection is optional and off until you turn it on in Settings. It uses Google's read-only metadata permission: sender, subject-type headers, labels and Gmail's short preview. It cannot read the text of your emails. Replies are checked every hour, or on demand. A reply moves a sent application to Responded. Automatic replies and bounces are told apart from real replies. A bounce is flagged and blocks follow-ups.
+- Hints such as "looks like an interview request" come from keywords in Gmail's preview. They never change a status by themselves: you confirm. If Gmail does not return the preview for this permission, you simply set the status yourself.
+- Follow-ups: due after a number of days you choose (default 7). The AI (or a plain template) drafts a short note. Same rules as the first email: you edit, approve and confirm, and the daily limit and pause between sends apply. It is sent in the same thread, to the same address, without attachment. At most 2 follow-ups, at least 5 days apart, and none after a response.
+- Analytics: funnel, response and interview rates, applications per week and month, jobs found per week, sources that got replies, and average listed salary per currency. Everything is computed from real records and empty until there is data. Sources do not provide an industry, so tags on jobs that replied stand in.
+- The Overview response card now shows replies against emails sent.
+
+Google setup for reply detection: add the `gmail.metadata` scope to your OAuth consent screen. With a Workspace account, set the app type to Internal so no Google review is needed.
+
 ## Not built yet
 
-Tracking and reply detection (M5), automation (M6).
+Automation rules, the audit log screen and notifications (M6), then hardening (M7).

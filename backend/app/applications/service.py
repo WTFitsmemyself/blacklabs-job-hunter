@@ -13,7 +13,7 @@ from app.applications import cv, email_gen
 from app.audit import audit
 from app.config import settings
 from app.db import SessionLocal
-from app.models import (Application, Contact, EmailDraft, GmailConnection, Job, JobMatch, Preferences, Profile, Resume, TailoredResume)
+from app.models import (Application, Contact, EmailDraft, FollowUp, GmailConnection, Job, JobMatch, Preferences, Profile, Resume, TailoredResume)
 from app.schemas import PreferencesData
 
 log = logging.getLogger(__name__)
@@ -119,13 +119,19 @@ async def prepare(application_id: int) -> None:
 
 async def sent_today(session: AsyncSession, user_id: int) -> int:
     start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    return (await session.execute(select(func.count()).select_from(EmailDraft).join(Application, Application.id == EmailDraft.application_id).where(
+    first = (await session.execute(select(func.count()).select_from(EmailDraft).join(Application, Application.id == EmailDraft.application_id).where(
         Application.user_id == user_id, EmailDraft.sent_at >= start))).scalar_one()
+    more = (await session.execute(select(func.count()).select_from(FollowUp).join(Application, Application.id == FollowUp.application_id).where(
+        Application.user_id == user_id, FollowUp.sent_at >= start))).scalar_one()
+    return first + more
 
 
 async def last_sent(session: AsyncSession, user_id: int) -> datetime | None:
-    return aware((await session.execute(select(func.max(EmailDraft.sent_at)).join(Application, Application.id == EmailDraft.application_id).where(
+    a = aware((await session.execute(select(func.max(EmailDraft.sent_at)).join(Application, Application.id == EmailDraft.application_id).where(
         Application.user_id == user_id))).scalar_one())
+    b = aware((await session.execute(select(func.max(FollowUp.sent_at)).join(Application, Application.id == FollowUp.application_id).where(
+        Application.user_id == user_id))).scalar_one())
+    return max([x for x in (a, b) if x], default=None)
 
 
 async def send_status(session: AsyncSession, user_id: int) -> dict:
@@ -135,7 +141,8 @@ async def send_status(session: AsyncSession, user_id: int) -> dict:
     nxt = (last + timedelta(seconds=prefs.send_delay_seconds)) if last else None
     return {"enabled": prefs.sending_enabled, "daily_cap": prefs.daily_send_cap, "sent_today": n, "remaining": max(0, prefs.daily_send_cap - n),
             "delay_seconds": prefs.send_delay_seconds, "next_allowed_at": nxt.isoformat() if nxt and nxt > utcnow() else None,
-            "gmail_connected": g is not None, "gmail_email": g.email if g else None}
+            "gmail_connected": g is not None, "gmail_email": g.email if g else None, "follow_up_days": prefs.follow_up_days,
+            "replies_enabled": bool(g and "replies" in (g.scopes or ""))}
 
 
 async def company_duplicate(session: AsyncSession, app: Application, job: Job) -> bool:
@@ -195,6 +202,94 @@ async def send(session: AsyncSession, app: Application, *, test: bool, acknowled
     else:
         draft.sent_at, draft.gmail_message_id, draft.gmail_thread_id, draft.send_error = utcnow(), res["id"], res["thread_id"], None
         app.status = "sent"
+        app.follow_up_at = draft.sent_at + timedelta(days=(await send_prefs(session, app.user_id)).follow_up_days)
         audit(session, app.user_id, "user", "sent", "application", app.id, to=to, gmail_message_id=res["id"])
     await session.commit()
     return {"sent": not test, "test": test}
+
+
+FOLLOW_UP_MIN_GAP_DAYS = 5
+FOLLOW_UP_MAX = 2
+DONE = ("responded", "interview", "offer", "rejected", "withdrawn")
+
+
+async def followup_state(session: AsyncSession, app: Application) -> dict:
+    """Whether a follow-up makes sense now, and why not when it does not."""
+    d = (await session.execute(select(EmailDraft).where(EmailDraft.application_id == app.id))).scalar_one_or_none()
+    fus = (await session.execute(select(FollowUp).where(FollowUp.application_id == app.id).order_by(FollowUp.n))).scalars().all()
+    sent = [f for f in fus if f.sent_at]
+    if app.status != "sent" or not d or not d.sent_at:
+        return {"can_create": False, "due": False, "reason": "Follow-ups are for emails that were sent and have had no reply." if app.status not in DONE else "This application already has a response."}
+    if d.send_error and d.send_error.startswith("Delivery failed"):
+        return {"can_create": False, "due": False, "reason": "The email bounced. Fix the address and send again instead."}
+    if len(sent) >= FOLLOW_UP_MAX:
+        return {"can_create": False, "due": False, "reason": f"You already sent {FOLLOW_UP_MAX} follow-ups."}
+    last = max([aware(d.sent_at)] + [aware(f.sent_at) for f in sent])
+    ready_at = last + timedelta(days=FOLLOW_UP_MIN_GAP_DAYS)
+    if utcnow() < ready_at:
+        return {"can_create": False, "due": False, "reason": f"Wait until {ready_at:%b %d} to follow up.", "ready_at": ready_at.isoformat()}
+    due = bool(app.follow_up_at and aware(app.follow_up_at) <= utcnow())
+    return {"can_create": True, "due": due, "reason": None}
+
+
+def followup_hash(fu: FollowUp, to: str) -> str:
+    return hashlib.sha1("\x1f".join(["followup", to, fu.subject, fu.body]).encode()).hexdigest()
+
+
+async def prepare_followup(followup_id: int) -> None:
+    async with SessionLocal() as session:
+        fu = await session.get(FollowUp, followup_id)
+        if not fu:
+            return
+        try:
+            app = await session.get(Application, fu.application_id)
+            job = await session.get(Job, app.job_id)
+            d = (await session.execute(select(EmailDraft).where(EmailDraft.application_id == app.id))).scalar_one()
+            profile = (await session.execute(select(Profile).where(Profile.user_id == app.user_id))).scalar_one()
+            contact = await session.get(Contact, app.contact_id) if app.contact_id else None
+            mail, by = await email_gen.generate_followup(profile.data, job, contact.name if contact else None, f"{aware(d.sent_at):%b %d}", fu.n, d.body)
+            fu.subject = d.subject if d.subject.lower().startswith("re:") else f"Re: {d.subject}"
+            fu.body, fu.generated_by, fu.status = mail["body"], by, "draft"
+            audit(session, app.user_id, "ai" if by == "ai" else "system", "followup_drafted", "application", app.id, n=fu.n, generated_by=by)
+        except Exception:  # noqa: BLE001
+            log.exception("follow-up failed")
+            fu.status, fu.send_error = "failed", "Could not write the follow-up. Try again."
+        await session.commit()
+
+
+async def send_followup(session: AsyncSession, app: Application, fu: FollowUp) -> None:
+    d = (await session.execute(select(EmailDraft).where(EmailDraft.application_id == app.id))).scalar_one_or_none()
+    st = await send_status(session, app.user_id)
+    conn = (await session.execute(select(GmailConnection).where(GmailConnection.user_id == app.user_id))).scalar_one_or_none()
+    fs = await followup_state(session, app)
+    if not conn:
+        raise SendBlocked("gmail_not_connected", "Connect Gmail in Settings first.")
+    if not st["enabled"]:
+        raise SendBlocked("sending_off", "Sending is switched off. Turn it on in Settings when you are ready.")
+    if fu.sent_at or fu.status == "sent":
+        raise SendBlocked("already_sent", "This follow-up was already sent.")
+    if not d or not d.to_email or not fs["can_create"]:
+        raise SendBlocked("not_allowed", fs.get("reason") or "A follow-up cannot be sent for this application.")
+    if not fu.approved_hash or fu.approved_hash != followup_hash(fu, d.to_email):
+        raise SendBlocked("not_approved", "Approve the current version of this follow-up before sending.")
+    if st["remaining"] <= 0:
+        raise SendBlocked("daily_cap", f"Daily limit of {st['daily_cap']} reached. The count resets at midnight UTC.", 429)
+    if st["next_allowed_at"]:
+        raise SendBlocked("too_soon", f"Wait until {st['next_allowed_at'][11:19]} UTC before the next send.", 429)
+    msg = gmail.build_message(d.to_email, fu.subject, fu.body, None, "")
+    try:
+        res = await gmail.send_message(conn.refresh_token_enc, msg, thread_id=d.gmail_thread_id)
+    except gmail.AmbiguousSend as exc:
+        fu.send_error = str(exc)
+        audit(session, app.user_id, "user", "followup_unconfirmed", "application", app.id)
+        await session.commit()
+        raise SendBlocked("unconfirmed", str(exc), 502)
+    except gmail.GmailError as exc:
+        fu.send_error = str(exc)
+        audit(session, app.user_id, "user", "followup_failed", "application", app.id, error=str(exc))
+        await session.commit()
+        raise SendBlocked("send_failed", str(exc), 502)
+    fu.sent_at, fu.gmail_message_id, fu.status, fu.send_error = utcnow(), res["id"], "sent", None
+    app.follow_up_at = None
+    audit(session, app.user_id, "user", "followup_sent", "application", app.id, n=fu.n, to=d.to_email)
+    await session.commit()

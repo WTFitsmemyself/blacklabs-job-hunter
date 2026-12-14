@@ -96,14 +96,29 @@ export type Contact = {
 };
 export type SendStatus = {
   enabled: boolean; daily_cap: number; sent_today: number; remaining: number; delay_seconds: number; next_allowed_at: string | null;
-  gmail_connected: boolean; gmail_email: string | null;
+  gmail_connected: boolean; gmail_email: string | null; follow_up_days: number; replies_enabled: boolean;
 };
+export type AppStatus = "draft" | "approved" | "sent" | "applied_manually" | "responded" | "interview" | "offer" | "rejected" | "withdrawn";
 export type AppListItem = {
-  id: number; status: "draft" | "approved" | "sent" | "applied_manually"; prep_status: "pending" | "working" | "ready" | "failed"; apply_mode: "email" | "manual";
-  job_title: string; company_name: string; to_email: string | null; sent_at: string | null; updated_at: string | null;
+  id: number; status: AppStatus; prep_status: "pending" | "working" | "ready" | "failed"; apply_mode: "email" | "manual";
+  job_id: number; job_title: string; company_name: string; to_email: string | null; sent_at: string | null; match: number | null;
+  follow_up_at: string | null; follow_up_due: boolean; unseen_replies: number; followups_sent: number; bounced: boolean; updated_at: string | null;
+};
+export type ReplyItem = { id: number; from: string; at: string; snippet: string; kind: "reply" | "auto" | "bounce"; suggestion: "interview" | "rejection" | "offer" | null; seen: boolean };
+export type FollowUpItem = { id: number; n: number; status: "writing" | "draft" | "sent" | "failed"; subject: string; body: string; generated_by: string; approved: boolean; sent_at: string | null; send_error: string | null };
+export type ReplyStatus = { enabled: boolean; gmail_connected: boolean; last_checked_at: string | null; unseen: number };
+export type Analytics = {
+  funnel: { discovered: number; matching: number; prepared: number; sent: number; responded: number; interviews: number; offers: number; rejected: number };
+  response_rate: number | null; interview_rate: number | null;
+  salaries: { currency: string; average: number; jobs: number }[];
+  sources: { key: string; name: string; sent: number; responses: number; rate: number }[];
+  tags_on_responses: { tag: string; count: number }[];
+  weekly: { label: string; sent: number; discovered: number }[]; monthly: { label: string; sent: number }[];
 };
 export type AppDetail = {
   id: number; status: AppListItem["status"]; apply_mode: "email" | "manual"; prep_status: AppListItem["prep_status"]; prep_error: string | null;
+  response_at: string | null; follow_up_at: string | null; replies: ReplyItem[]; followups: FollowUpItem[];
+  follow_up: { can_create: boolean; due: boolean; reason: string | null; ready_at?: string };
   attach: "tailored" | "master"; notes: string | null; contact_id: number | null; contacts: Contact[];
   job: { id: number; title: string; company_name: string; url: string; apply_url: string; source_name: string };
   draft: { to_email: string | null; subject: string; body: string; generated_by: "ai" | "template" | "user"; sent_at: string | null; approved: boolean; approval_outdated: boolean; send_error: string | null } | null;

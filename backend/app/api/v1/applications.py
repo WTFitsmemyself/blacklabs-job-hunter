@@ -1,17 +1,17 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.auth import current_user
 from app.applications import service
 from app.audit import audit
 from app.db import get_session
-from app.models import Application, AuditLog, Contact, EmailDraft, Job, Preferences, TailoredResume
+from app.models import Application, AuditLog, Contact, EmailDraft, FollowUp, Job, JobMatch, Preferences, Reply, TailoredResume
 from app.schemas import PreferencesData
 
 router = APIRouter(tags=["applications"])
@@ -45,7 +45,16 @@ async def detail(session: AsyncSession, a: Application) -> dict:
     if d and d.generated_by == "template":
         warnings.append("The AI was not available, so this is a plain template. Edit it or regenerate when the gateway is back.")
     sd = adapters.SOURCES.get(job.source)
+    replies = (await session.execute(select(Reply).where(Reply.application_id == a.id).order_by(Reply.received_at.desc()))).scalars().all()
+    fus = (await session.execute(select(FollowUp).where(FollowUp.application_id == a.id).order_by(FollowUp.n))).scalars().all()
+    fstate = await service.followup_state(session, a)
     return {
+        "response_at": a.response_at.isoformat() if a.response_at else None, "follow_up_at": a.follow_up_at.isoformat() if a.follow_up_at else None,
+        "replies": [{"id": r.id, "from": r.from_text, "at": r.received_at.isoformat(), "snippet": r.snippet, "kind": r.kind, "suggestion": r.suggestion, "seen": r.seen} for r in replies],
+        "followups": [{"id": f.id, "n": f.n, "status": f.status, "subject": f.subject, "body": f.body, "generated_by": f.generated_by,
+                       "approved": bool(f.approved_hash and d and d.to_email and f.approved_hash == service.followup_hash(f, d.to_email)),
+                       "sent_at": f.sent_at.isoformat() if f.sent_at else None, "send_error": f.send_error} for f in fus],
+        "follow_up": fstate,
         "id": a.id, "status": a.status, "apply_mode": a.apply_mode, "prep_status": a.prep_status, "prep_error": a.prep_error, "attach": a.attach,
         "notes": a.notes, "contact_id": a.contact_id, "contacts": [contact_out(c) for c in contacts],
         "job": {"id": job.id, "title": job.title, "company_name": job.company_name, "url": job.url, "apply_url": job.apply_url or job.url,
@@ -84,14 +93,28 @@ async def create_application(body: CreateIn, tasks: BackgroundTasks, user: dict 
 
 
 @router.get("/applications")
-async def list_applications(status: str | None = None, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def list_applications(status: str | None = None, due: bool = False, user: dict = Depends(current_user), session: AsyncSession = Depends(get_session)):
     q = select(Application, Job, EmailDraft).join(Job, Job.id == Application.job_id).outerjoin(EmailDraft, EmailDraft.application_id == Application.id).where(
         Application.user_id == user["id"]).order_by(Application.updated_at.desc())
     if status:
-        q = q.where(Application.status == status)
-    return [{"id": a.id, "status": a.status, "prep_status": a.prep_status, "apply_mode": a.apply_mode, "job_title": j.title, "company_name": j.company_name,
-             "to_email": d.to_email if d else None, "sent_at": d.sent_at.isoformat() if d and d.sent_at else None,
-             "updated_at": a.updated_at.isoformat() if a.updated_at else None} for a, j, d in (await session.execute(q)).all()]
+        q = q.where(Application.status.in_(status.split(",")))
+    rows = (await session.execute(q)).all()
+    unseen = dict((await session.execute(select(Reply.application_id, func.count()).where(Reply.seen.is_(False), Reply.kind == "reply").group_by(Reply.application_id))).all())
+    sent_fu = dict((await session.execute(select(FollowUp.application_id, func.count()).where(FollowUp.sent_at.is_not(None)).group_by(FollowUp.application_id))).all())
+    scores = dict((await session.execute(select(JobMatch.job_id, JobMatch.score).where(JobMatch.user_id == user["id"], JobMatch.gate_failed.is_(None)))).all())
+    now = service.utcnow()
+    out = []
+    for a, j, d in rows:
+        is_due = bool(a.status == "sent" and a.follow_up_at and service.aware(a.follow_up_at) <= now and sent_fu.get(a.id, 0) < service.FOLLOW_UP_MAX
+                      and not (d and d.send_error and d.send_error.startswith("Delivery failed")))
+        if due and not is_due:
+            continue
+        out.append({"id": a.id, "status": a.status, "prep_status": a.prep_status, "apply_mode": a.apply_mode, "job_id": j.id, "job_title": j.title, "company_name": j.company_name,
+                    "to_email": d.to_email if d else None, "sent_at": d.sent_at.isoformat() if d and d.sent_at else None, "match": scores.get(j.id),
+                    "follow_up_at": a.follow_up_at.isoformat() if a.follow_up_at else None, "follow_up_due": is_due, "unseen_replies": unseen.get(a.id, 0),
+                    "followups_sent": sent_fu.get(a.id, 0), "bounced": bool(d and d.send_error and d.send_error.startswith("Delivery failed")),
+                    "updated_at": a.updated_at.isoformat() if a.updated_at else None})
+    return out
 
 
 @router.get("/applications/{app_id}")
@@ -132,7 +155,7 @@ class PatchIn(BaseModel):
     notes: str | None = None
     attach: Literal["tailored", "master"] | None = None
     contact_id: int | None = None
-    status: Literal["draft", "applied_manually"] | None = None
+    status: Literal["draft", "applied_manually", "responded", "interview", "offer", "rejected", "withdrawn"] | None = None
     follow_up_at: datetime | None = None
 
 
@@ -156,8 +179,19 @@ async def patch_application(app_id: int, body: PatchIn, user: dict = Depends(cur
             d.to_email = c.email if c else None
             d.approved_hash = d.approved_at = None
         a.apply_mode = "email" if c else "manual"
-    if "status" in fields and body.status and a.status != "sent":
+    if "status" in fields and body.status:
+        d = (await session.execute(select(EmailDraft).where(EmailDraft.application_id == a.id))).scalar_one_or_none()
+        was_sent = bool(d and d.sent_at)
+        outcome = body.status in ("responded", "interview", "offer", "rejected", "withdrawn")
+        if body.status in ("draft", "applied_manually") and was_sent:
+            raise HTTPException(409, {"code": "already_sent", "message": "This application was already sent by email."})
+        if outcome and not (was_sent or a.status in ("applied_manually", "responded", "interview", "offer", "rejected", "withdrawn")):
+            raise HTTPException(409, {"code": "not_sent", "message": "Only an application that was sent can get a response."})
         a.status = body.status
+        if body.status in ("responded", "interview", "offer", "rejected") and not a.response_at:
+            a.response_at = service.utcnow()
+        if body.status == "applied_manually":
+            a.follow_up_at = service.utcnow() + timedelta(days=(await service.send_prefs(session, user["id"])).follow_up_days)
         audit(session, user["id"], "user", f"marked_{body.status}", "application", a.id)
     await session.commit()
     return await detail(session, a)
@@ -232,6 +266,7 @@ class SendSettings(BaseModel):
     sending_enabled: bool
     daily_send_cap: int = Field(ge=1, le=50)
     send_delay_seconds: int = Field(ge=0, le=3600)
+    follow_up_days: int = Field(default=7, ge=1, le=60)
 
 
 @router.put("/send/settings")
